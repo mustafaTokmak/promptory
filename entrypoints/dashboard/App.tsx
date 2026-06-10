@@ -32,6 +32,7 @@ import {
   PromptCardSkeleton,
   useToast,
 } from '../../components/ui';
+import { CompareView } from './compare';
 
 export default function App() {
   const { toast } = useToast();
@@ -45,8 +46,9 @@ export default function App() {
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
 
-  type DashboardTab = 'library' | 'community';
+  type DashboardTab = 'library' | 'community' | 'compare';
   const [activeTab, setActiveTab] = useState<DashboardTab>('library');
+  const [comparePrefill, setComparePrefill] = useState('');
   const [consentGiven, setConsentGiven] = useState(false);
   const [consentModalOpen, setConsentModalOpen] = useState(false);
   const [showOnboardingBanner, setShowOnboardingBanner] = useState(false);
@@ -98,6 +100,13 @@ export default function App() {
       .sendMessage({ type: 'TRACK', event: 'dashboard_opened' })
       .catch(() => {/* fire-and-forget */});
   }, [loadFolders]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'compare') setActiveTab('compare');
+    const prompt = params.get('prompt');
+    if (prompt) setComparePrefill(prompt);
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(loadPrompts, search ? 300 : 0);
@@ -366,6 +375,16 @@ export default function App() {
               NEW
             </span>
           </button>
+          <button
+            onClick={() => handleTabClick('compare')}
+            className={`px-4 pb-2 text-sm font-medium transition-colors ${
+              activeTab === 'compare'
+                ? 'border-b-2 border-brand-600 text-brand-600'
+                : 'text-gray-500 hover:text-gray-700'
+            }`}
+          >
+            Compare
+          </button>
         </div>
       </header>
 
@@ -505,11 +524,13 @@ export default function App() {
           </div>
         </main>
       </div>
-      ) : (
+      ) : activeTab === 'community' ? (
         <CommunityTab
           consentGiven={consentGiven}
           onOpenSetup={handleOpenSetup}
         />
+      ) : (
+        <CompareView prefill={comparePrefill} />
       )}
 
       {/* Clear-all confirmation */}
