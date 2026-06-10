@@ -73,6 +73,43 @@ export async function createResponderResult(input: {
   return result;
 }
 
+export async function createSynthesizerResult(input: {
+  comparisonId: string;
+  platform: AIPlatform;
+  promptText: string;
+  sourceResultIds: string[];
+}): Promise<ComparisonResult> {
+  const now = Date.now();
+  const result: ComparisonResult = {
+    id: crypto.randomUUID(),
+    comparisonId: input.comparisonId,
+    platform: input.platform,
+    role: 'synthesizer',
+    status: 'queued',
+    tabId: null,
+    turnIndexAtSubmit: null,
+    modelLabel: null,
+    promptText: input.promptText,
+    responseText: '',
+    responseCharCount: 0,
+    maybeIncomplete: false,
+    sourceResultIds: input.sourceResultIds,
+    errorCode: null,
+    errorMessage: null,
+    retryCount: 0,
+    stateVersion: 0,
+    openedAt: null,
+    typedAt: null,
+    submittedAt: null,
+    firstTokenAt: null,
+    finishedAt: null,
+    startedAt: null,
+    updatedAt: now,
+  };
+  await db.comparisonResults.add(result);
+  return result;
+}
+
 export async function transitionResult(input: {
   resultId: string;
   fromStateVersion: number;

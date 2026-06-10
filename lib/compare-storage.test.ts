@@ -3,6 +3,7 @@ import { db } from './db';
 import {
   createComparisonDraft,
   createResponderResult,
+  createSynthesizerResult,
   transitionResult,
 } from './compare-storage';
 
@@ -66,6 +67,31 @@ describe('compare storage helpers', () => {
     expect(await db.comparisonResults.get(result.id)).toMatchObject({
       status: 'typing',
       stateVersion: 1,
+    });
+  });
+
+  it('creates synthesizer rows with source attribution', async () => {
+    const comparison = await createComparisonDraft({
+      promptText: 'Compare database choices',
+      selectedPlatforms: ['chatgpt', 'claude'],
+      synthesizerPlatform: 'chatgpt',
+    });
+
+    const result = await createSynthesizerResult({
+      comparisonId: comparison.id,
+      platform: 'chatgpt',
+      promptText: 'Meta prompt',
+      sourceResultIds: ['r1', 'r2'],
+    });
+
+    expect(await db.comparisonResults.get(result.id)).toMatchObject({
+      comparisonId: comparison.id,
+      platform: 'chatgpt',
+      role: 'synthesizer',
+      promptText: 'Meta prompt',
+      sourceResultIds: ['r1', 'r2'],
+      status: 'queued',
+      stateVersion: 0,
     });
   });
 });

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildSessionHandoff,
+  decideSynthesis,
   getSessionJobForTab,
   handleBroadcastResult,
   nextWatchdogTransition,
@@ -11,6 +12,7 @@ import {
 import type { CompareJob } from './broadcast';
 import { createComparisonDraft, createResponderResult, transitionResult } from './compare-storage';
 import { db } from './db';
+import type { Comparison, ComparisonResult } from './types';
 
 describe('compare orchestrator pure behavior', () => {
   it('serializes jobs in the provided order', async () => {
@@ -150,6 +152,88 @@ describe('compare orchestrator pure behavior', () => {
       });
 
       await expect(getSessionJobForTab(42)).resolves.toEqual(job);
+    });
+  });
+
+  describe('synthesizer decision', () => {
+    const comparison: Comparison = {
+      id: 'c1',
+      promptText: 'Question',
+      promptCharCount: 8,
+      selectedPlatforms: ['chatgpt', 'claude'],
+      synthesizerPlatform: 'chatgpt',
+      synthesizerSourceIds: [],
+      status: 'running',
+      stoppedReason: null,
+      windowId: 1,
+      tabGroupId: null,
+      runMode: 'manual-v1',
+      consentAcceptedAt: 1,
+      resultCount: 0,
+      doneCount: 0,
+      errorCount: 0,
+      createdAt: 1,
+      startedAt: 1,
+      finishedAt: null,
+      updatedAt: 1,
+    };
+
+    function responder(id: string, responseText: string, status: ComparisonResult['status'] = 'done'): ComparisonResult {
+      return {
+        id,
+        comparisonId: 'c1',
+        platform: id === 'r1' ? 'chatgpt' : 'claude',
+        role: 'responder',
+        status,
+        tabId: null,
+        turnIndexAtSubmit: null,
+        modelLabel: null,
+        promptText: 'Question',
+        responseText,
+        responseCharCount: responseText.length,
+        maybeIncomplete: false,
+        sourceResultIds: [],
+        errorCode: null,
+        errorMessage: null,
+        retryCount: 0,
+        stateVersion: 0,
+        openedAt: null,
+        typedAt: null,
+        submittedAt: null,
+        firstTokenAt: null,
+        finishedAt: null,
+        startedAt: null,
+        updatedAt: 1,
+      };
+    }
+
+    it('skips when no synthesizer platform is selected', () => {
+      expect(decideSynthesis({
+        ...comparison,
+        synthesizerPlatform: null,
+      }, [responder('r1', 'A'), responder('r2', 'B')])).toEqual({
+        run: false,
+        reason: 'no-synthesizer',
+      });
+    });
+
+    it('skips when fewer than two responder answers are usable', () => {
+      expect(decideSynthesis(comparison, [
+        responder('r1', 'A'),
+        responder('r2', '', 'error'),
+      ])).toEqual({
+        run: false,
+        reason: 'too-few-usable',
+      });
+    });
+
+    it('runs with usable responder sources', () => {
+      const first = responder('r1', 'A');
+      const second = responder('r2', 'B');
+      expect(decideSynthesis(comparison, [first, second])).toEqual({
+        run: true,
+        sources: [first, second],
+      });
     });
   });
 });

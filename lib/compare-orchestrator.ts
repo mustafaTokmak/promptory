@@ -4,12 +4,21 @@ import { allConfigs, isComparePlatformConfigured } from './platforms-config';
 import {
   aggregateComparisonStatus,
   createResponderResult,
+  createSynthesizerResult,
   isNonTerminalResultStatus,
+  isUsableResponderResult,
   listNonTerminalComparisons,
   markComparisonStarted,
   transitionResult,
 } from './compare-storage';
-import type { CompareErrorCode, Comparison, ComparisonResultStatus } from './types';
+import { getSettings } from './storage';
+import { buildSynthesizerPrompt } from './synthesizer';
+import type {
+  CompareErrorCode,
+  Comparison,
+  ComparisonResult,
+  ComparisonResultStatus,
+} from './types';
 
 export const COMPARE_WATCHDOG_ALARM_NAME = 'promptory-compare-watchdog';
 const pendingResults = new Map<string, (report: CompareResultReport) => void>();
@@ -120,6 +129,8 @@ export async function startComparison(comparisonId: string): Promise<void> {
   });
   await chrome.storage.session.set(buildSessionHandoff(jobs));
   await runSerializedJobs(jobs, driveCompareJob);
+  await settleComparison(comparisonId);
+  await maybeRunSynthesizer(comparisonId);
   await settleComparison(comparisonId);
 }
 
@@ -344,6 +355,130 @@ export async function settleComparison(
   });
   await notifyComparisonUpdated(comparisonId);
   return status;
+}
+
+export function decideSynthesis(
+  comparison: Comparison,
+  results: ComparisonResult[],
+):
+  | { run: false; reason: 'no-synthesizer' | 'too-few-usable' }
+  | { run: true; sources: ComparisonResult[] } {
+  if (!comparison.synthesizerPlatform) {
+    return { run: false, reason: 'no-synthesizer' };
+  }
+  const sources = results.filter(isUsableResponderResult);
+  if (sources.length < 2) {
+    return { run: false, reason: 'too-few-usable' };
+  }
+  return { run: true, sources };
+}
+
+async function maybeRunSynthesizer(comparisonId: string): Promise<void> {
+  const comparison = await db.comparisons.get(comparisonId);
+  if (!comparison) return;
+  const results = await db.comparisonResults
+    .where('comparisonId')
+    .equals(comparisonId)
+    .toArray();
+  const decision = decideSynthesis(comparison, results);
+  if (!decision.run) {
+    if (comparison.synthesizerPlatform) {
+      await db.comparisons.update(comparisonId, {
+        synthesizerSourceIds: [],
+        updatedAt: Date.now(),
+      });
+      await notifyComparisonUpdated(comparisonId);
+    }
+    return;
+  }
+
+  await db.comparisons.update(comparisonId, {
+    status: 'synthesizing',
+    updatedAt: Date.now(),
+  });
+  await notifyComparisonUpdated(comparisonId);
+
+  const config = allConfigs.find((candidate) => candidate.id === comparison.synthesizerPlatform);
+  if (!config || !isComparePlatformConfigured(config)) {
+    const failed = await createSynthesizerResult({
+      comparisonId,
+      platform: comparison.synthesizerPlatform,
+      promptText: '',
+      sourceResultIds: decision.sources.map((result) => result.id),
+    });
+    await transitionResult({
+      resultId: failed.id,
+      fromStateVersion: 0,
+      changes: {
+        status: 'error',
+        errorCode: 'platform_not_configured',
+        errorMessage: 'Compare selectors have not been verified for this platform.',
+        finishedAt: Date.now(),
+      },
+    });
+    await db.comparisons.update(comparisonId, {
+      synthesizerSourceIds: decision.sources.map((result) => result.id),
+      updatedAt: Date.now(),
+    });
+    await notifyComparisonUpdated(comparisonId);
+    return;
+  }
+
+  const settings = await getSettings();
+  const sourceResultIds = decision.sources.map((result) => result.id);
+  const promptText = buildSynthesizerPrompt({
+    userPrompt: comparison.promptText,
+    answers: decision.sources,
+    maxAnswerChars: 8_000,
+    template: settings.compareSynthesizerPromptTemplate ?? null,
+  });
+  const result = await createSynthesizerResult({
+    comparisonId,
+    platform: comparison.synthesizerPlatform,
+    promptText,
+    sourceResultIds,
+  });
+  await db.comparisons.update(comparisonId, {
+    synthesizerSourceIds: sourceResultIds,
+    updatedAt: Date.now(),
+  });
+
+  const tab = await chrome.tabs.create({
+    windowId: comparison.windowId ?? undefined,
+    url: config.newChatUrl,
+    active: false,
+  });
+  if (tab.id === undefined) {
+    await transitionResult({
+      resultId: result.id,
+      fromStateVersion: 0,
+      changes: {
+        status: 'error',
+        errorCode: 'tab_create_failed',
+        finishedAt: Date.now(),
+      },
+    });
+    await notifyComparisonUpdated(comparisonId);
+    return;
+  }
+  if (comparison.tabGroupId !== null && chrome.tabs.group) {
+    await chrome.tabs.group({
+      tabIds: [tab.id],
+      groupId: comparison.tabGroupId,
+    }).catch(() => {});
+  }
+
+  const job: CompareJob = {
+    comparisonId,
+    resultId: result.id,
+    tabId: tab.id,
+    platform: comparison.synthesizerPlatform,
+    role: 'synthesizer',
+    promptText,
+    stateVersion: 0,
+  };
+  await chrome.storage.session.set(buildSessionHandoff([job]));
+  await driveCompareJob(job);
 }
 
 async function notifyComparisonUpdated(comparisonId: string): Promise<void> {
