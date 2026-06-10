@@ -1,5 +1,51 @@
 import type { PlatformConfig } from './capture-engine';
 
+export type InputKind = 'textarea' | 'contenteditable' | 'prosemirror' | 'lexical';
+
+export type SubmitStrategy =
+  | { kind: 'button'; selectors: string[] }
+  | { kind: 'keyboard'; key: 'Enter'; modifiers?: Array<'Meta' | 'Ctrl' | 'Shift'> }
+  | { kind: 'button-then-keyboard'; selectors: string[]; fallbackKey: 'Enter' };
+
+export interface DoneHeuristic {
+  assistantSelectors: string[];
+  streamingSelectors?: string[];
+  minStableMs: number;
+  maxWaitMs: number;
+  emptyGraceMs: number;
+}
+
+export interface ComparePlatformConfig extends PlatformConfig {
+  newChatUrl: string;
+  inputKind: InputKind;
+  composerSelectors: string[];
+  submitStrategy: SubmitStrategy;
+  doneHeuristic: DoneHeuristic;
+  loginCheckSelectors: string[];
+  modelLabelSelectors?: string[];
+}
+
+export function validateComparePlatformConfig(config: ComparePlatformConfig): string[] {
+  const errors: string[] = [];
+  if (config.composerSelectors.length === 0) {
+    errors.push('composerSelectors must include at least one verified selector');
+  }
+  if (config.loginCheckSelectors.length === 0) {
+    errors.push('loginCheckSelectors must include at least one verified selector');
+  }
+  if (config.submitStrategy.kind !== 'keyboard' && config.submitStrategy.selectors.length === 0) {
+    errors.push('submit button selectors must include at least one verified selector');
+  }
+  if (config.doneHeuristic.maxWaitMs <= config.doneHeuristic.minStableMs) {
+    errors.push('doneHeuristic.maxWaitMs must be greater than minStableMs');
+  }
+  return errors;
+}
+
+export function isComparePlatformConfigured(config: ComparePlatformConfig): boolean {
+  return validateComparePlatformConfig(config).length === 0;
+}
+
 /**
  * Platform configurations for the capture engine.
  *
@@ -11,7 +57,7 @@ import type { PlatformConfig } from './capture-engine';
  *   5. Add host_permissions in wxt.config.ts
  */
 
-export const chatgptConfig: PlatformConfig = {
+export const chatgptConfig: ComparePlatformConfig = {
   id: 'chatgpt',
   name: 'ChatGPT',
   matches: ['https://chat.openai.com/*', 'https://chatgpt.com/*'],
@@ -21,9 +67,22 @@ export const chatgptConfig: PlatformConfig = {
   assistantSelectors: [
     '[data-message-author-role="assistant"]',
   ],
+  newChatUrl: 'https://chatgpt.com/',
+  inputKind: 'prosemirror',
+  composerSelectors: [],
+  submitStrategy: { kind: 'button-then-keyboard', selectors: [], fallbackKey: 'Enter' },
+  doneHeuristic: {
+    assistantSelectors: ['[data-message-author-role="assistant"]'],
+    streamingSelectors: [],
+    minStableMs: 800,
+    maxWaitMs: 90_000,
+    emptyGraceMs: 5_000,
+  },
+  loginCheckSelectors: [],
+  modelLabelSelectors: [],
 };
 
-export const geminiConfig: PlatformConfig = {
+export const geminiConfig: ComparePlatformConfig = {
   id: 'gemini',
   name: 'Gemini',
   matches: ['https://gemini.google.com/*'],
@@ -40,9 +99,28 @@ export const geminiConfig: PlatformConfig = {
     '.response-container',
     'message-content',
   ],
+  newChatUrl: 'https://gemini.google.com/app',
+  inputKind: 'contenteditable',
+  composerSelectors: [],
+  submitStrategy: { kind: 'button-then-keyboard', selectors: [], fallbackKey: 'Enter' },
+  doneHeuristic: {
+    assistantSelectors: [
+      'model-response',
+      '[data-turn-role="model"]',
+      '.response-text',
+      '.response-container',
+      'message-content',
+    ],
+    streamingSelectors: [],
+    minStableMs: 1_000,
+    maxWaitMs: 90_000,
+    emptyGraceMs: 5_000,
+  },
+  loginCheckSelectors: [],
+  modelLabelSelectors: [],
 };
 
-export const claudeConfig: PlatformConfig = {
+export const claudeConfig: ComparePlatformConfig = {
   id: 'claude',
   name: 'Claude',
   matches: ['https://claude.ai/*'],
@@ -61,9 +139,26 @@ export const claudeConfig: PlatformConfig = {
     '[class~="font-claude-response"]',
     '[class~="font-claude-message"]', // legacy fallback
   ],
+  newChatUrl: 'https://claude.ai/new',
+  inputKind: 'prosemirror',
+  composerSelectors: [],
+  submitStrategy: { kind: 'button-then-keyboard', selectors: [], fallbackKey: 'Enter' },
+  doneHeuristic: {
+    assistantSelectors: [
+      '[data-testid="assistant-message"]',
+      '[class~="font-claude-response"]',
+      '[class~="font-claude-message"]',
+    ],
+    streamingSelectors: [],
+    minStableMs: 800,
+    maxWaitMs: 90_000,
+    emptyGraceMs: 5_000,
+  },
+  loginCheckSelectors: [],
+  modelLabelSelectors: [],
 };
 
-export const perplexityConfig: PlatformConfig = {
+export const perplexityConfig: ComparePlatformConfig = {
   id: 'perplexity',
   name: 'Perplexity',
   matches: ['https://www.perplexity.ai/*'],
@@ -81,9 +176,25 @@ export const perplexityConfig: PlatformConfig = {
     '[data-testid="answer-text"]', // legacy fallback
   ],
   debounceMs: 2000, // Perplexity streams sources/citations after the main answer
+  newChatUrl: 'https://www.perplexity.ai/',
+  inputKind: 'contenteditable',
+  composerSelectors: [],
+  submitStrategy: { kind: 'button-then-keyboard', selectors: [], fallbackKey: 'Enter' },
+  doneHeuristic: {
+    assistantSelectors: [
+      '[id^="markdown-content-"]',
+      '[data-testid="answer-text"]',
+    ],
+    streamingSelectors: [],
+    minStableMs: 2_000,
+    maxWaitMs: 120_000,
+    emptyGraceMs: 8_000,
+  },
+  loginCheckSelectors: [],
+  modelLabelSelectors: [],
 };
 
-export const grokConfig: PlatformConfig = {
+export const grokConfig: ComparePlatformConfig = {
   id: 'grok',
   name: 'Grok',
   matches: ['https://grok.com/*', 'https://x.com/i/grok*'],
@@ -109,9 +220,29 @@ export const grokConfig: PlatformConfig = {
     '.message-bubble.assistant',
   ],
   debounceMs: 1000, // Grok streams more slowly on x.com
+  newChatUrl: 'https://grok.com/',
+  inputKind: 'contenteditable',
+  composerSelectors: [],
+  submitStrategy: { kind: 'button-then-keyboard', selectors: [], fallbackKey: 'Enter' },
+  doneHeuristic: {
+    assistantSelectors: [
+      '.response-content-markdown',
+      '[class*="response-content"]',
+      '[data-testid="assistant-message"]',
+      '.assistant-message',
+      '[class*="assistant-message"]',
+      '.message-bubble.assistant',
+    ],
+    streamingSelectors: [],
+    minStableMs: 1_000,
+    maxWaitMs: 120_000,
+    emptyGraceMs: 8_000,
+  },
+  loginCheckSelectors: [],
+  modelLabelSelectors: [],
 };
 
-export const copilotConfig: PlatformConfig = {
+export const copilotConfig: ComparePlatformConfig = {
   id: 'copilot',
   name: 'Copilot',
   matches: ['https://copilot.microsoft.com/*'],
@@ -131,6 +262,25 @@ export const copilotConfig: PlatformConfig = {
     '[data-author="assistant"]',
     'cib-message[source="bot"]',
   ],
+  newChatUrl: 'https://copilot.microsoft.com/',
+  inputKind: 'textarea',
+  composerSelectors: [],
+  submitStrategy: { kind: 'button-then-keyboard', selectors: [], fallbackKey: 'Enter' },
+  doneHeuristic: {
+    assistantSelectors: [
+      '[data-testid="ai-message"]',
+      '[data-content="ai-message"]',
+      '[data-author="bot"]',
+      '[data-author="assistant"]',
+      'cib-message[source="bot"]',
+    ],
+    streamingSelectors: [],
+    minStableMs: 1_000,
+    maxWaitMs: 90_000,
+    emptyGraceMs: 5_000,
+  },
+  loginCheckSelectors: [],
+  modelLabelSelectors: [],
 };
 
 export const allConfigs = [
