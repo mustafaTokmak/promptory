@@ -19,6 +19,91 @@ export type AIPlatform =
  */
 export type UploadStatus = 'pending' | 'sent' | 'skipped';
 
+export type CompareErrorCode =
+  | 'permission_missing' | 'platform_not_configured'
+  | 'tab_create_failed' | 'tab_group_failed' | 'tab_closed'
+  | 'navigation_timeout' | 'login_required'
+  | 'composer_not_found' | 'composer_disabled' | 'typing_failed'
+  | 'submit_control_not_found' | 'submit_failed'
+  | 'turn_not_detected' | 'response_timeout' | 'response_empty'
+  | 'response_maybe_incomplete'
+  | 'capture_firewall_failed' | 'storage_write_failed'
+  | 'orchestrator_stopped' | 'extension_context_invalidated'
+  | 'unknown';
+
+export type ComparisonStatus =
+  | 'draft'
+  | 'preflight'
+  | 'running'
+  | 'synthesizing'
+  | 'done'
+  | 'partial'
+  | 'error'
+  | 'stopped';
+
+export type ComparisonResultStatus =
+  | 'queued'
+  | 'opening'
+  | 'needs-login'
+  | 'typing'
+  | 'submitted'
+  | 'streaming'
+  | 'done'
+  | 'partial'
+  | 'error'
+  | 'stopped';
+
+export type ComparisonResultRole = 'responder' | 'synthesizer';
+
+export interface Comparison {
+  id: string;
+  promptText: string;
+  promptCharCount: number;
+  selectedPlatforms: AIPlatform[];
+  synthesizerPlatform: AIPlatform | null;
+  synthesizerSourceIds: string[];
+  status: ComparisonStatus;
+  stoppedReason: 'user' | 'all-failed' | 'extension-restarted' | null;
+  windowId: number | null;
+  tabGroupId: number | null;
+  runMode: 'manual-v1';
+  consentAcceptedAt: number | null;
+  resultCount: number;
+  doneCount: number;
+  errorCount: number;
+  createdAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  updatedAt: number;
+}
+
+export interface ComparisonResult {
+  id: string;
+  comparisonId: string;
+  platform: AIPlatform;
+  role: ComparisonResultRole;
+  status: ComparisonResultStatus;
+  tabId: number | null;
+  turnIndexAtSubmit: number | null;
+  modelLabel: string | null;
+  promptText: string;
+  responseText: string;
+  responseCharCount: number;
+  maybeIncomplete: boolean;
+  sourceResultIds: string[];
+  errorCode: CompareErrorCode | null;
+  errorMessage: string | null;
+  retryCount: number;
+  stateVersion: number;
+  openedAt: number | null;
+  typedAt: number | null;
+  submittedAt: number | null;
+  firstTokenAt: number | null;
+  finishedAt: number | null;
+  startedAt: number | null;
+  updatedAt: number;
+}
+
 export interface Prompt {
   id: string;
   threadId: string;
@@ -33,6 +118,7 @@ export interface Prompt {
   isRegenerated: boolean;
   uploadStatus?: UploadStatus;
   uploadedAt?: number | null;
+  captureOrigin?: 'passive' | 'compare';
 }
 
 export interface Folder {
@@ -80,6 +166,8 @@ export interface Settings {
   analyticsConsentAt: number | null;
   /** Stable GA4 client_id, generated lazily on first analytics use. */
   clientId: string;
+  compareFirstUseAcceptedAt?: number | null;
+  compareSynthesizerPromptTemplate?: string | null;
 }
 
 /**
@@ -97,4 +185,10 @@ export interface Gclid {
     day7?: number;       // populated by future retention work
     day30?: number;      // populated by future retention work
   };
+}
+
+declare global {
+  interface Window {
+    __PROMPTORY_COMPARE_SUPPRESS_PASSIVE__?: boolean;
+  }
 }
