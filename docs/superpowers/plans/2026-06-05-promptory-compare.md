@@ -3012,6 +3012,21 @@ git add entrypoints/sidepanel/App.tsx components/PromptCard.tsx entrypoints/dash
 
 ## Phase 6 Platform Verification
 
+> **Verification record (2026-06-08, live Chrome "mt apps", logged-in sessions):**
+> Composer + submit selectors discovered and verified on all six live sites and
+> written into `lib/platforms-config.ts` (marked "Verified live 2026-06-08" per
+> field; login-check selectors marked best-effort where the logged-out DOM was
+> not observable). Grok's composer is tiptap ProseMirror, not a textarea —
+> `inputKind` corrected. `setComposerValue` upgraded to prefer
+> `document.execCommand('insertText')` for rich editors (ProseMirror/tiptap/Quill)
+> with mutation+events fallback.
+> **End-to-end mechanics PASS on ChatGPT:** execCommand insert → send-button click
+> → targeted turn correlation → stability wait → captured exactly
+> `PROMPTORY_COMPARE_OK`.
+> **Still requires manual run:** loading the unpacked build (native file dialog —
+> not automatable) and the in-extension E2E of Task 20 (orchestrator window/group,
+> handshake, banner, dashboard streaming) on each platform.
+
 ### Task 14: ChatGPT Platform Verification
 
 **Files:**
