@@ -17,6 +17,7 @@ import {
   getSessionJobForTab,
   handleBroadcastResult,
   handleJobStatus,
+  isAnyComparisonActive,
   retryResult,
   runCompareWatchdog,
   startComparison,
@@ -246,9 +247,13 @@ export default defineBackground(() => {
     }
 
     if (message?.type === 'GET_JOB') {
-      getSessionJobForTab(sender.tab?.id)
-        .then((job) => sendResponse({ ok: true, retry: job === null, job }))
-        .catch((err) => sendResponse({ ok: false, retry: true, job: null, error: String(err) }));
+      Promise.all([getSessionJobForTab(sender.tab?.id), isAnyComparisonActive()])
+        .then(([job, active]) =>
+          sendResponse({ ok: true, retry: job === null, job, active }),
+        )
+        .catch((err) =>
+          sendResponse({ ok: false, retry: true, job: null, active: true, error: String(err) }),
+        );
       return true;
     }
 

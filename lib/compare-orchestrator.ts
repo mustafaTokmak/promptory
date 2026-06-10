@@ -68,6 +68,38 @@ export function nextWatchdogTransition(input: {
   };
 }
 
+let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
+
+// MV3 service workers are evicted after ~30s idle. A serialized compare run
+// spends long stretches awaiting a tab's streamed answer with no inbound
+// events, so the worker can die mid-run — losing the in-memory serialized loop
+// and pending-result waiters (this is what produced the "Extension restarted"
+// failures). A periodic chrome API call resets the idle timer for the duration.
+function startCompareKeepAlive(): void {
+  if (keepAliveTimer !== null) return;
+  keepAliveTimer = setInterval(() => {
+    try {
+      chrome.runtime.getPlatformInfo(() => {});
+    } catch {
+      /* worker tearing down — nothing to do */
+    }
+  }, 20_000);
+}
+
+function stopCompareKeepAlive(): void {
+  if (keepAliveTimer === null) return;
+  clearInterval(keepAliveTimer);
+  keepAliveTimer = null;
+}
+
+/** True when any comparison still has live session handoff state. */
+export async function isAnyComparisonActive(): Promise<boolean> {
+  const all = await chrome.storage.session.get(null);
+  return Object.keys(all).some((key) =>
+    key.startsWith('promptory.compare.comparison.'),
+  );
+}
+
 export async function startComparison(comparisonId: string): Promise<void> {
   const comparison = await db.comparisons.get(comparisonId);
   if (!comparison) throw new Error(`Comparison not found: ${comparisonId}`);
@@ -78,6 +110,7 @@ export async function startComparison(comparisonId: string): Promise<void> {
   });
   if (createdWindow?.id === undefined) throw new Error('tab_create_failed');
   const windowId = createdWindow.id;
+  startCompareKeepAlive();
 
   const jobs: CompareJob[] = [];
   for (const platform of comparison.selectedPlatforms) {
@@ -133,6 +166,7 @@ export async function startComparison(comparisonId: string): Promise<void> {
   await settleComparison(comparisonId);
   await maybeRunSynthesizer(comparisonId);
   await settleComparison(comparisonId);
+  stopCompareKeepAlive();
 }
 
 export function decideRetryResult(
@@ -337,6 +371,10 @@ export async function runCompareWatchdog(): Promise<void> {
       });
     }
   }
+  // Backstop cleanup: if a run threw or the worker restarted, stop the keepalive
+  // once nothing is left running.
+  const stillRunning = await listNonTerminalComparisons();
+  if (stillRunning.length === 0) stopCompareKeepAlive();
 }
 
 export async function getSessionJobForTab(tabId: number | undefined): Promise<CompareJob | null> {

@@ -5,6 +5,7 @@ import {
   decideSynthesis,
   getSessionJobForTab,
   handleBroadcastResult,
+  isAnyComparisonActive,
   nextWatchdogTransition,
   runSerializedJobs,
   settleComparison,
@@ -30,6 +31,21 @@ describe('compare orchestrator pure behavior', () => {
     });
 
     expect(calls).toEqual(['start:r1', 'finish:r1', 'start:r2', 'finish:r2']);
+  });
+
+  it('detects an active comparison from session handoff keys', async () => {
+    vi.mocked(chrome.storage.session.get).mockResolvedValueOnce({
+      'promptory.compare.comparison.c1': ['r1'],
+      'promptory.compare.tab.5': {},
+    });
+    await expect(isAnyComparisonActive()).resolves.toBe(true);
+  });
+
+  it('reports no active comparison when no handoff keys exist', async () => {
+    vi.mocked(chrome.storage.session.get).mockResolvedValueOnce({
+      'some.other.key': 1,
+    });
+    await expect(isAnyComparisonActive()).resolves.toBe(false);
   });
 
   it('builds comparison and tab storage.session handoff keys', () => {
