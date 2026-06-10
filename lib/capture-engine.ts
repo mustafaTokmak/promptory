@@ -77,6 +77,7 @@ export function startCaptureEngine(config: PlatformConfig): void {
   };
 
   const check = () => {
+    if (window.__PROMPTORY_COMPARE_SUPPRESS_PASSIVE__ === true) return;
     if (processing) return;
 
     const userMessages = querySelectorsAll(config.userSelectors);

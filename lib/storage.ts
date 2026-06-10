@@ -47,11 +47,17 @@ export async function addPrompt(
   // upload when the user later opts in. Captured with consent on? 'pending'
   // until the flush helper successfully POSTs it.
   const settings = await db.settings.get(1);
-  const uploadStatus: UploadStatus = settings?.consentGiven ? 'pending' : 'skipped';
+  const uploadStatus: UploadStatus =
+    prompt.captureOrigin === 'compare'
+      ? 'skipped'
+      : settings?.consentGiven
+        ? 'pending'
+        : 'skipped';
 
   const id = crypto.randomUUID();
   await db.prompts.add({
     ...prompt,
+    captureOrigin: prompt.captureOrigin ?? 'passive',
     id,
     timestamp: now,
     tags: [],
