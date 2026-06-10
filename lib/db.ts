@@ -1,11 +1,20 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { Prompt, Folder, Settings, Gclid } from './types';
+import type {
+  Comparison,
+  ComparisonResult,
+  Folder,
+  Gclid,
+  Prompt,
+  Settings,
+} from './types';
 
 const db = new Dexie('PromptoryDB') as Dexie & {
   prompts: EntityTable<Prompt, 'id'>;
   folders: EntityTable<Folder, 'id'>;
   settings: EntityTable<Settings, 'id'>;
   gclids: EntityTable<Gclid, 'id'>;
+  comparisons: EntityTable<Comparison, 'id'>;
+  comparisonResults: EntityTable<ComparisonResult, 'id'>;
 };
 
 db.version(1).stores({
@@ -83,5 +92,15 @@ db.version(5)
         if (p.uploadedAt === undefined) p.uploadedAt = null;
       });
   });
+
+db.version(6).stores({
+  prompts:
+    'id, threadId, platform, timestamp, folderId, isFavorite, uploadStatus, *tags',
+  folders: 'id, parentId, order',
+  settings: 'id',
+  gclids: 'id, capturedAt',
+  comparisons: 'id, status, createdAt, updatedAt',
+  comparisonResults: 'id, comparisonId, platform, status, tabId, finishedAt',
+});
 
 export { db };
