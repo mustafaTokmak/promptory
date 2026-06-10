@@ -30,12 +30,24 @@ export interface CompareJob {
   stateVersion: number;
 }
 
+export interface CompareResultReport {
+  comparisonId: string;
+  resultId: string;
+  status: ComparisonResultStatus;
+  responseText?: string;
+  maybeIncomplete?: boolean;
+  turnIndexAtSubmit?: number | null;
+  errorCode?: CompareErrorCode | null;
+  errorMessage?: string | null;
+}
+
 export type CompareMessage =
   | { type: 'START_COMPARISON'; payload: { comparisonId: string } }
   | { type: 'STOP_COMPARISON'; payload: { comparisonId: string; resultId?: string } }
   | { type: 'GET_JOB'; payload: { tabId: number; platform: AIPlatform } }
   | { type: 'JOB_STATUS'; payload: { resultId: string; status: ComparisonResultStatus; stateVersion: number } }
-  | { type: 'BROADCAST_RESULT'; payload: ComparisonResult }
+  | { type: 'BROADCAST_RESULT'; payload: CompareResultReport }
+  | { type: 'RUN_JOB'; payload: { job: CompareJob } }
   | { type: 'STOP_JOB'; payload: { resultId: string } }
   | { type: 'COMPARISON_UPDATED'; payload: { comparisonId: string } };
 
