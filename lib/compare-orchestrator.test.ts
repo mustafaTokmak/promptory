@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildSessionHandoff,
+  decideRetryResult,
   decideSynthesis,
   getSessionJobForTab,
   handleBroadcastResult,
@@ -232,7 +233,52 @@ describe('compare orchestrator pure behavior', () => {
       const second = responder('r2', 'B');
       expect(decideSynthesis(comparison, [first, second])).toEqual({
         run: true,
+        platform: 'chatgpt',
         sources: [first, second],
+      });
+    });
+  });
+
+  describe('retry decision', () => {
+    function row(status: ComparisonResult['status'], role: ComparisonResult['role'] = 'responder'): ComparisonResult {
+      return {
+        id: 'r1',
+        comparisonId: 'c1',
+        platform: 'chatgpt',
+        role,
+        status,
+        tabId: null,
+        turnIndexAtSubmit: null,
+        modelLabel: null,
+        promptText: 'Question',
+        responseText: '',
+        responseCharCount: 0,
+        maybeIncomplete: false,
+        sourceResultIds: [],
+        errorCode: status === 'error' ? 'response_timeout' : null,
+        errorMessage: null,
+        retryCount: 0,
+        stateVersion: 0,
+        openedAt: null,
+        typedAt: null,
+        submittedAt: null,
+        firstTokenAt: null,
+        finishedAt: null,
+        startedAt: null,
+        updatedAt: 1,
+      };
+    }
+
+    it('allows retry only for terminal retryable result rows', () => {
+      expect(decideRetryResult(row('error'))).toEqual({ retry: true });
+      expect(decideRetryResult(row('stopped'))).toEqual({ retry: true });
+      expect(decideRetryResult(row('streaming'))).toEqual({
+        retry: false,
+        reason: 'not-terminal',
+      });
+      expect(decideRetryResult(row('done'))).toEqual({
+        retry: false,
+        reason: 'not-retryable',
       });
     });
   });

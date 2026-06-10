@@ -1,4 +1,4 @@
-import type { CompareJob, CompareResultReport } from './broadcast';
+import { isTerminalComparisonResultStatus, type CompareJob, type CompareResultReport } from './broadcast';
 import { db } from './db';
 import { allConfigs, isComparePlatformConfigured } from './platforms-config';
 import {
@@ -72,11 +72,12 @@ export async function startComparison(comparisonId: string): Promise<void> {
   const comparison = await db.comparisons.get(comparisonId);
   if (!comparison) throw new Error(`Comparison not found: ${comparisonId}`);
 
-  const window = await chrome.windows.create({
+  const createdWindow = await chrome.windows.create({
     url: 'about:blank',
     focused: true,
   });
-  if (window.id === undefined) throw new Error('tab_create_failed');
+  if (createdWindow?.id === undefined) throw new Error('tab_create_failed');
+  const windowId = createdWindow.id;
 
   const jobs: CompareJob[] = [];
   for (const platform of comparison.selectedPlatforms) {
@@ -101,7 +102,7 @@ export async function startComparison(comparisonId: string): Promise<void> {
     }
 
     const tab = await chrome.tabs.create({
-      windowId: window.id,
+      windowId,
       url: config.newChatUrl,
       active: false,
     });
@@ -124,7 +125,7 @@ export async function startComparison(comparisonId: string): Promise<void> {
 
   const tabGroupId = await groupTabsIfAvailable(jobs.map((job) => job.tabId));
   await markComparisonStarted(comparisonId, {
-    windowId: window.id,
+    windowId,
     tabGroupId,
   });
   await chrome.storage.session.set(buildSessionHandoff(jobs));
@@ -134,13 +135,102 @@ export async function startComparison(comparisonId: string): Promise<void> {
   await settleComparison(comparisonId);
 }
 
+export function decideRetryResult(
+  result: ComparisonResult,
+): { retry: true } | { retry: false; reason: 'not-terminal' | 'not-retryable' } {
+  if (!isTerminalComparisonResultStatus(result.status)) {
+    return { retry: false, reason: 'not-terminal' };
+  }
+  if (result.status === 'done') {
+    return { retry: false, reason: 'not-retryable' };
+  }
+  return { retry: true };
+}
+
+export async function retryResult(resultId: string): Promise<void> {
+  const result = await db.comparisonResults.get(resultId);
+  if (!result) throw new Error(`Result not found: ${resultId}`);
+  const decision = decideRetryResult(result);
+  if (!decision.retry) throw new Error(decision.reason);
+  const comparison = await db.comparisons.get(result.comparisonId);
+  if (!comparison) throw new Error(`Comparison not found: ${result.comparisonId}`);
+  const config = allConfigs.find((candidate) => candidate.id === result.platform);
+  if (!config || !isComparePlatformConfigured(config)) {
+    await transitionResult({
+      resultId,
+      fromStateVersion: result.stateVersion,
+      changes: {
+        status: 'error',
+        errorCode: 'platform_not_configured',
+        errorMessage: 'Compare selectors have not been verified for this platform.',
+        retryCount: result.retryCount + 1,
+        finishedAt: Date.now(),
+      },
+    });
+    await notifyComparisonUpdated(result.comparisonId);
+    return;
+  }
+  const tab = await chrome.tabs.create({
+    windowId: comparison.windowId ?? undefined,
+    url: config.newChatUrl,
+    active: false,
+  });
+  if (tab.id === undefined) throw new Error('tab_create_failed');
+  if (comparison.tabGroupId !== null && chrome.tabs.group) {
+    await chrome.tabs.group({
+      tabIds: [tab.id],
+      groupId: comparison.tabGroupId,
+    }).catch(() => {});
+  }
+  await transitionResult({
+    resultId,
+    fromStateVersion: result.stateVersion,
+    changes: {
+      status: 'queued',
+      tabId: tab.id,
+      responseText: '',
+      responseCharCount: 0,
+      maybeIncomplete: false,
+      errorCode: null,
+      errorMessage: null,
+      retryCount: result.retryCount + 1,
+      openedAt: null,
+      typedAt: null,
+      submittedAt: null,
+      firstTokenAt: null,
+      finishedAt: null,
+    },
+  });
+  const job: CompareJob = {
+    comparisonId: result.comparisonId,
+    resultId,
+    tabId: tab.id,
+    platform: result.platform,
+    role: result.role,
+    promptText: result.promptText,
+    stateVersion: result.stateVersion + 1,
+  };
+  await chrome.storage.session.set(buildSessionHandoff([job]));
+  await notifyComparisonUpdated(result.comparisonId);
+  await driveCompareJob(job);
+  await settleComparison(result.comparisonId);
+}
+
 async function groupTabsIfAvailable(tabIds: number[]): Promise<number | null> {
-  if (!chrome.tabs.group || tabIds.length === 0) return null;
+  const nonEmptyTabIds = toNonEmptyTabIds(tabIds);
+  if (!chrome.tabs.group || !nonEmptyTabIds) return null;
   try {
-    return await chrome.tabs.group({ tabIds });
+    const groupId = await chrome.tabs.group({ tabIds: nonEmptyTabIds });
+    return typeof groupId === 'number' ? groupId : null;
   } catch {
     return null;
   }
+}
+
+function toNonEmptyTabIds(tabIds: number[]): [number, ...number[]] | null {
+  const [first, ...rest] = tabIds;
+  if (first === undefined) return null;
+  return [first, ...rest];
 }
 
 async function driveCompareJob(job: CompareJob): Promise<void> {
@@ -362,15 +452,16 @@ export function decideSynthesis(
   results: ComparisonResult[],
 ):
   | { run: false; reason: 'no-synthesizer' | 'too-few-usable' }
-  | { run: true; sources: ComparisonResult[] } {
+  | { run: true; platform: NonNullable<Comparison['synthesizerPlatform']>; sources: ComparisonResult[] } {
   if (!comparison.synthesizerPlatform) {
     return { run: false, reason: 'no-synthesizer' };
   }
+  const platform = comparison.synthesizerPlatform;
   const sources = results.filter(isUsableResponderResult);
   if (sources.length < 2) {
     return { run: false, reason: 'too-few-usable' };
   }
-  return { run: true, sources };
+  return { run: true, platform, sources };
 }
 
 async function maybeRunSynthesizer(comparisonId: string): Promise<void> {
@@ -398,11 +489,11 @@ async function maybeRunSynthesizer(comparisonId: string): Promise<void> {
   });
   await notifyComparisonUpdated(comparisonId);
 
-  const config = allConfigs.find((candidate) => candidate.id === comparison.synthesizerPlatform);
+  const config = allConfigs.find((candidate) => candidate.id === decision.platform);
   if (!config || !isComparePlatformConfigured(config)) {
     const failed = await createSynthesizerResult({
       comparisonId,
-      platform: comparison.synthesizerPlatform,
+      platform: decision.platform,
       promptText: '',
       sourceResultIds: decision.sources.map((result) => result.id),
     });
@@ -434,7 +525,7 @@ async function maybeRunSynthesizer(comparisonId: string): Promise<void> {
   });
   const result = await createSynthesizerResult({
     comparisonId,
-    platform: comparison.synthesizerPlatform,
+    platform: decision.platform,
     promptText,
     sourceResultIds,
   });
@@ -472,7 +563,7 @@ async function maybeRunSynthesizer(comparisonId: string): Promise<void> {
     comparisonId,
     resultId: result.id,
     tabId: tab.id,
-    platform: comparison.synthesizerPlatform,
+    platform: decision.platform,
     role: 'synthesizer',
     promptText,
     stateVersion: 0,

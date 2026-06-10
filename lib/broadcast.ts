@@ -43,6 +43,7 @@ export interface CompareResultReport {
 
 export type CompareMessage =
   | { type: 'START_COMPARISON'; payload: { comparisonId: string } }
+  | { type: 'RETRY_RESULT'; payload: { resultId: string } }
   | { type: 'STOP_COMPARISON'; payload: { comparisonId: string; resultId?: string } }
   | { type: 'GET_JOB'; payload: { tabId: number; platform: AIPlatform } }
   | { type: 'JOB_STATUS'; payload: { resultId: string; status: ComparisonResultStatus; stateVersion: number } }

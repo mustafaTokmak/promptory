@@ -17,6 +17,7 @@ import {
   getSessionJobForTab,
   handleBroadcastResult,
   handleJobStatus,
+  retryResult,
   runCompareWatchdog,
   startComparison,
   stopComparison,
@@ -220,6 +221,13 @@ export default defineBackground(() => {
   chrome.runtime.onMessage.addListener((message: any, sender, sendResponse) => {
     if (message?.type === 'START_COMPARISON') {
       startComparison(message.payload.comparisonId)
+        .then(() => sendResponse({ ok: true }))
+        .catch((err) => sendResponse({ ok: false, error: String(err) }));
+      return true;
+    }
+
+    if (message?.type === 'RETRY_RESULT') {
+      retryResult(message.payload.resultId)
         .then(() => sendResponse({ ok: true }))
         .catch((err) => sendResponse({ ok: false, error: String(err) }));
       return true;
