@@ -33,6 +33,13 @@ export function PromptCard({
     onUpdate?.();
   };
 
+  function openCompareWithPrompt(promptText: string) {
+    const url = new URL(chrome.runtime.getURL('/dashboard.html'));
+    url.searchParams.set('tab', 'compare');
+    url.searchParams.set('prompt', promptText);
+    chrome.tabs.create({ url: url.toString() });
+  }
+
   return (
     // Rose Minimal card style: flat divider line, no box shadow
     <div className="border-b border-gray-100 py-3 transition-colors hover:bg-gray-50">
@@ -72,10 +79,22 @@ export function PromptCard({
           <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">
             Prompt
           </span>
-          <CopyButton
-            onCopy={() => copy(prompt.promptText, 'prompt')}
-            copied={copied === 'prompt'}
-          />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openCompareWithPrompt(prompt.promptText);
+              }}
+              className="text-xs font-medium text-brand-600 hover:text-brand-700"
+            >
+              Compare this
+            </button>
+            <CopyButton
+              onCopy={() => copy(prompt.promptText, 'prompt')}
+              copied={copied === 'prompt'}
+            />
+          </div>
         </div>
         <p
           className={`text-sm text-gray-800 ${compact ? 'line-clamp-2' : 'line-clamp-4'}`}

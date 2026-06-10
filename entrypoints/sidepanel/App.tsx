@@ -126,6 +126,13 @@ export default function App() {
     chrome.tabs.create({ url: chrome.runtime.getURL('/dashboard.html') });
   };
 
+  function openCompareDashboard(promptText?: string) {
+    const url = new URL(chrome.runtime.getURL('/dashboard.html'));
+    url.searchParams.set('tab', 'compare');
+    if (promptText) url.searchParams.set('prompt', promptText);
+    chrome.tabs.create({ url: url.toString() });
+  }
+
   const handleClearAll = async () => {
     await deleteAllPrompts();
     toast(`Deleted ${totalCount} prompts`, 'success');
@@ -278,6 +285,9 @@ export default function App() {
               aria-label="Refresh prompt list"
             >
               <RefreshCw className="h-3 w-3" />
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => openCompareDashboard()}>
+              New comparison
             </Button>
             <Button
               variant="ghost"
