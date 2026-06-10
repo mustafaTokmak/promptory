@@ -12,6 +12,15 @@ import {
 import { track, type AnalyticsEvent, type AnalyticsParams } from '../lib/analytics';
 import { scrubPii } from '../lib/pii';
 import type { CaptureMessage, Prompt } from '../lib/types';
+import {
+  COMPARE_WATCHDOG_ALARM_NAME,
+  getSessionJobForTab,
+  handleBroadcastResult,
+  handleJobStatus,
+  runCompareWatchdog,
+  startComparison,
+  stopComparison,
+} from '../lib/compare-orchestrator';
 
 const API_BASE = 'https://api.promptory.chat';
 
@@ -153,8 +162,12 @@ export default defineBackground(() => {
   chrome.alarms.create(FLUSH_ALARM_NAME, {
     periodInMinutes: FLUSH_PERIOD_MINUTES,
   });
+  chrome.alarms.create(COMPARE_WATCHDOG_ALARM_NAME, {
+    periodInMinutes: 0.5,
+  });
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === FLUSH_ALARM_NAME) void flushPendingUploads();
+    if (alarm.name === COMPARE_WATCHDOG_ALARM_NAME) void runCompareWatchdog();
   });
 
   // The 'online' event fires in the SW global scope when the OS-level
@@ -205,6 +218,46 @@ export default defineBackground(() => {
   });
 
   chrome.runtime.onMessage.addListener((message: any, sender, sendResponse) => {
+    if (message?.type === 'START_COMPARISON') {
+      startComparison(message.payload.comparisonId)
+        .then(() => sendResponse({ ok: true }))
+        .catch((err) => sendResponse({ ok: false, error: String(err) }));
+      return true;
+    }
+
+    if (message?.type === 'STOP_COMPARISON') {
+      stopComparison(message.payload.comparisonId)
+        .then(() => sendResponse({ ok: true }))
+        .catch((err) => sendResponse({ ok: false, error: String(err) }));
+      return true;
+    }
+
+    if (message?.type === 'GET_CURRENT_TAB_ID') {
+      sendResponse({ ok: true, tabId: sender.tab?.id });
+      return true;
+    }
+
+    if (message?.type === 'GET_JOB') {
+      getSessionJobForTab(sender.tab?.id)
+        .then((job) => sendResponse({ ok: true, retry: job === null, job }))
+        .catch((err) => sendResponse({ ok: false, retry: true, job: null, error: String(err) }));
+      return true;
+    }
+
+    if (message?.type === 'JOB_STATUS') {
+      handleJobStatus(message.payload)
+        .then(() => sendResponse({ ok: true }))
+        .catch((err) => sendResponse({ ok: false, error: String(err) }));
+      return true;
+    }
+
+    if (message?.type === 'BROADCAST_RESULT') {
+      handleBroadcastResult(message.payload)
+        .then(() => sendResponse({ ok: true }))
+        .catch((err) => sendResponse({ ok: false, error: String(err) }));
+      return true;
+    }
+
     // gclid forwarded from the content script running on promptory.chat.
     // Two responsibilities:
     //   1. Persist to db.gclids so future retention conversions (day-7,
