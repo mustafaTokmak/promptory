@@ -21,13 +21,20 @@ describe('compare platform config shape', () => {
     }
   });
 
-  it('marks a platform unconfigured until verified composer selectors are present', () => {
+  it('marks a platform unconfigured when composer selectors are missing', () => {
     const errors = validateComparePlatformConfig({
       ...allConfigs[0],
       composerSelectors: [],
     });
 
-    expect(isComparePlatformConfigured(allConfigs[0])).toBe(false);
     expect(errors).toContain('composerSelectors must include at least one verified selector');
+  });
+
+  it('treats every shipped platform as configured after live selector verification', () => {
+    for (const config of allConfigs) {
+      expect(
+        { id: config.id, configured: isComparePlatformConfigured(config) },
+      ).toEqual({ id: config.id, configured: true });
+    }
   });
 });

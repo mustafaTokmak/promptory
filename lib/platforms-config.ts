@@ -69,17 +69,26 @@ export const chatgptConfig: ComparePlatformConfig = {
   ],
   newChatUrl: 'https://chatgpt.com/',
   inputKind: 'prosemirror',
-  composerSelectors: [],
-  submitStrategy: { kind: 'button-then-keyboard', selectors: [], fallbackKey: 'Enter' },
+  // Verified live 2026-06-08: #prompt-textarea is a ProseMirror contenteditable div.
+  composerSelectors: [
+    '#prompt-textarea',
+    'form div.ProseMirror[contenteditable="true"]',
+  ],
+  submitStrategy: {
+    kind: 'button-then-keyboard',
+    selectors: ['button[data-testid="send-button"]', '#composer-submit-button'],
+    fallbackKey: 'Enter',
+  },
   doneHeuristic: {
     assistantSelectors: ['[data-message-author-role="assistant"]'],
-    streamingSelectors: [],
+    streamingSelectors: ['button[data-testid="stop-button"]'],
     minStableMs: 800,
     maxWaitMs: 90_000,
     emptyGraceMs: 5_000,
   },
-  loginCheckSelectors: [],
-  modelLabelSelectors: [],
+  // Best-effort (logged-out DOM not observable from a logged-in session).
+  loginCheckSelectors: ['[data-testid="login-button"]', '[data-testid="mobile-login-button"]'],
+  modelLabelSelectors: ['[data-testid="model-switcher-dropdown-button"]'],
 };
 
 export const geminiConfig: ComparePlatformConfig = {
@@ -101,8 +110,16 @@ export const geminiConfig: ComparePlatformConfig = {
   ],
   newChatUrl: 'https://gemini.google.com/app',
   inputKind: 'contenteditable',
-  composerSelectors: [],
-  submitStrategy: { kind: 'button-then-keyboard', selectors: [], fallbackKey: 'Enter' },
+  // Verified live 2026-06-08: Quill editor inside <rich-textarea>.
+  composerSelectors: [
+    'rich-textarea .ql-editor[contenteditable="true"]',
+    '.ql-editor[contenteditable="true"]',
+  ],
+  submitStrategy: {
+    kind: 'button-then-keyboard',
+    selectors: ['button[aria-label="Send message"]', 'button.send-button'],
+    fallbackKey: 'Enter',
+  },
   doneHeuristic: {
     assistantSelectors: [
       'model-response',
@@ -116,8 +133,9 @@ export const geminiConfig: ComparePlatformConfig = {
     maxWaitMs: 90_000,
     emptyGraceMs: 5_000,
   },
-  loginCheckSelectors: [],
-  modelLabelSelectors: [],
+  // Best-effort: Gemini requires Google sign-in; logged-out shows a Sign in link.
+  loginCheckSelectors: ['a[aria-label*="Sign in" i]', 'a[href*="accounts.google.com/ServiceLogin"]'],
+  modelLabelSelectors: ['[data-test-id="bard-mode-menu-button"]', '.current-mode-title'],
 };
 
 export const claudeConfig: ComparePlatformConfig = {
@@ -141,21 +159,32 @@ export const claudeConfig: ComparePlatformConfig = {
   ],
   newChatUrl: 'https://claude.ai/new',
   inputKind: 'prosemirror',
-  composerSelectors: [],
-  submitStrategy: { kind: 'button-then-keyboard', selectors: [], fallbackKey: 'Enter' },
+  // Verified live 2026-06-08: tiptap ProseMirror div with data-testid="chat-input".
+  composerSelectors: [
+    '[data-testid="chat-input"]',
+    'div[aria-label*="prompt to Claude" i][contenteditable="true"]',
+    'fieldset div.ProseMirror[contenteditable="true"]',
+  ],
+  submitStrategy: {
+    kind: 'button-then-keyboard',
+    // Send button only renders once the composer has content.
+    selectors: ['button[aria-label="Send message"]'],
+    fallbackKey: 'Enter',
+  },
   doneHeuristic: {
     assistantSelectors: [
       '[data-testid="assistant-message"]',
       '[class~="font-claude-response"]',
       '[class~="font-claude-message"]',
     ],
-    streamingSelectors: [],
+    streamingSelectors: ['button[aria-label="Stop response"]'],
     minStableMs: 800,
     maxWaitMs: 90_000,
     emptyGraceMs: 5_000,
   },
-  loginCheckSelectors: [],
-  modelLabelSelectors: [],
+  // Best-effort: /new redirects to a login page with an email field when signed out.
+  loginCheckSelectors: ['input[type="email"]', 'button[data-testid="login-with-google"]'],
+  modelLabelSelectors: ['[data-testid="model-selector-dropdown"]'],
 };
 
 export const perplexityConfig: ComparePlatformConfig = {
@@ -178,8 +207,17 @@ export const perplexityConfig: ComparePlatformConfig = {
   debounceMs: 2000, // Perplexity streams sources/citations after the main answer
   newChatUrl: 'https://www.perplexity.ai/',
   inputKind: 'contenteditable',
-  composerSelectors: [],
-  submitStrategy: { kind: 'button-then-keyboard', selectors: [], fallbackKey: 'Enter' },
+  // Verified live 2026-06-08: contenteditable div #ask-input (role="textbox").
+  composerSelectors: [
+    '#ask-input',
+    'div[role="textbox"][contenteditable="true"]',
+  ],
+  submitStrategy: {
+    kind: 'button-then-keyboard',
+    // Submit button only renders once the composer has content.
+    selectors: ['button[aria-label="Submit"]'],
+    fallbackKey: 'Enter',
+  },
   doneHeuristic: {
     assistantSelectors: [
       '[id^="markdown-content-"]',
@@ -190,7 +228,8 @@ export const perplexityConfig: ComparePlatformConfig = {
     maxWaitMs: 120_000,
     emptyGraceMs: 8_000,
   },
-  loginCheckSelectors: [],
+  // Best-effort: Perplexity is usable signed-out, so login detection is informational.
+  loginCheckSelectors: ['[data-testid="login-button"]', 'button[data-testid="sign-in-button"]'],
   modelLabelSelectors: [],
 };
 
@@ -221,9 +260,18 @@ export const grokConfig: ComparePlatformConfig = {
   ],
   debounceMs: 1000, // Grok streams more slowly on x.com
   newChatUrl: 'https://grok.com/',
-  inputKind: 'contenteditable',
-  composerSelectors: [],
-  submitStrategy: { kind: 'button-then-keyboard', selectors: [], fallbackKey: 'Enter' },
+  // Verified live 2026-06-08: tiptap ProseMirror, NOT a textarea (the bare
+  // <textarea> on the page is an unrelated hidden element).
+  inputKind: 'prosemirror',
+  composerSelectors: [
+    'div[contenteditable="true"][aria-label*="Grok" i]',
+    'div.tiptap.ProseMirror[contenteditable="true"]',
+  ],
+  submitStrategy: {
+    kind: 'button-then-keyboard',
+    selectors: ['button[data-testid="chat-submit"]', 'button[type="submit"][aria-label*="Submit" i]'],
+    fallbackKey: 'Enter',
+  },
   doneHeuristic: {
     assistantSelectors: [
       '.response-content-markdown',
@@ -238,7 +286,8 @@ export const grokConfig: ComparePlatformConfig = {
     maxWaitMs: 120_000,
     emptyGraceMs: 8_000,
   },
-  loginCheckSelectors: [],
+  // Best-effort: grok.com signed-out shows a sign-in link.
+  loginCheckSelectors: ['a[href*="sign-in"]', 'a[href*="signin"]'],
   modelLabelSelectors: [],
 };
 
@@ -264,8 +313,16 @@ export const copilotConfig: ComparePlatformConfig = {
   ],
   newChatUrl: 'https://copilot.microsoft.com/',
   inputKind: 'textarea',
-  composerSelectors: [],
-  submitStrategy: { kind: 'button-then-keyboard', selectors: [], fallbackKey: 'Enter' },
+  // Verified live 2026-06-08: true <textarea id="userInput">.
+  composerSelectors: [
+    '#userInput',
+    'textarea[data-testid="composer-input"]',
+  ],
+  submitStrategy: {
+    kind: 'button-then-keyboard',
+    selectors: ['button[data-testid="submit-button"]', 'button[aria-label="Submit message"]'],
+    fallbackKey: 'Enter',
+  },
   doneHeuristic: {
     assistantSelectors: [
       '[data-testid="ai-message"]',
@@ -279,7 +336,10 @@ export const copilotConfig: ComparePlatformConfig = {
     maxWaitMs: 90_000,
     emptyGraceMs: 5_000,
   },
-  loginCheckSelectors: [],
+  // Verified live 2026-06-08. Note: Copilot is usable signed-out and still
+  // shows this header button — the engine only consults loginCheckSelectors
+  // when the composer is missing, so this cannot false-positive.
+  loginCheckSelectors: ['[data-testid="sign-in-exp-landing-header-button"]'],
   modelLabelSelectors: [],
 };
 
