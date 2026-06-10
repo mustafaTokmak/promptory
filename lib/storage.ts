@@ -319,6 +319,22 @@ export async function markOnboardingShown(): Promise<void> {
   });
 }
 
+export async function acceptCompareFirstUse(): Promise<void> {
+  const current = await getSettings();
+  await db.settings.put({
+    ...current,
+    compareFirstUseAcceptedAt: Date.now(),
+  });
+}
+
+export async function setCompareSynthesizerPromptTemplate(template: string): Promise<void> {
+  const current = await getSettings();
+  await db.settings.put({
+    ...current,
+    compareSynthesizerPromptTemplate: template,
+  });
+}
+
 /**
  * Exports all prompts as a CSV string.
  * Columns: id, platform, timestamp, promptText, responseText, tags, isFavorite
