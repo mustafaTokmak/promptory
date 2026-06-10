@@ -41,6 +41,28 @@ export function setComposerValue(
   }
 
   element.focus();
+
+  // Rich editors (ProseMirror/tiptap on ChatGPT, Claude, Grok; Quill on
+  // Gemini) own their DOM and may resync over direct mutations. execCommand
+  // routes through the browser's editing pipeline, which these editors
+  // handle natively — prefer it, fall back to direct mutation + events.
+  const selection = window.getSelection();
+  if (selection) {
+    selection.removeAllRanges();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    selection.addRange(range);
+  }
+  let inserted = false;
+  try {
+    inserted =
+      typeof document.execCommand === 'function' &&
+      document.execCommand('insertText', false, value);
+  } catch {
+    inserted = false;
+  }
+  if (inserted && (element.textContent ?? '').includes(value)) return;
+
   element.textContent = value;
   dispatchEditableEvents(element, value);
 }

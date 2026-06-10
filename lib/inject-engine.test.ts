@@ -36,6 +36,37 @@ describe('inject engine pure helpers', () => {
     expect(input).toHaveBeenCalledTimes(1);
   });
 
+  it('prefers execCommand insertText for rich editors when available', () => {
+    document.body.innerHTML = '<div id="composer" contenteditable="true"></div>';
+    const composer = document.querySelector('div')!;
+    const execCommand = vi.fn().mockImplementation((cmd: string, _ui: boolean, value: string) => {
+      composer.textContent = value; // simulate the browser applying the insert
+      return true;
+    });
+    (document as Document & { execCommand: typeof execCommand }).execCommand = execCommand;
+
+    setComposerValue(composer, 'prosemirror', 'pm prompt');
+
+    expect(execCommand).toHaveBeenCalledWith('insertText', false, 'pm prompt');
+    expect(composer.textContent).toBe('pm prompt');
+    Reflect.deleteProperty(document, 'execCommand');
+  });
+
+  it('falls back to textContent and events when execCommand fails', () => {
+    document.body.innerHTML = '<div id="composer" contenteditable="true"></div>';
+    const composer = document.querySelector('div')!;
+    const execCommand = vi.fn().mockReturnValue(false);
+    (document as Document & { execCommand: typeof execCommand }).execCommand = execCommand;
+    const input = vi.fn();
+    composer.addEventListener('input', input);
+
+    setComposerValue(composer, 'prosemirror', 'fallback prompt');
+
+    expect(composer.textContent).toBe('fallback prompt');
+    expect(input).toHaveBeenCalledTimes(1);
+    Reflect.deleteProperty(document, 'execCommand');
+  });
+
   it('captures the first assistant after the matching injected user turn', () => {
     document.body.innerHTML = `
       <main>
