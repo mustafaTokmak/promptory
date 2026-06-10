@@ -18,9 +18,7 @@ export default defineConfig({
         'Auto-save and organize your AI conversations. Search, reuse, and never lose a great prompt again.',
       version: '0.2.0',
       // CWS Purple Potassium policy: declare only permissions actually used.
-      //   - 'storage' was removed in 0.1.1: we use Dexie/IndexedDB for all
-      //     persistence, never chrome.storage.* — so the permission was
-      //     dead weight. Re-add only if we genuinely need chrome.storage.
+      //   - 'storage' is used for chrome.storage.session compare-tab handoff.
       //   - 'tabs' is intentionally absent: chrome.tabs.create() and
       //     chrome.tabs.query({active:true}).id work without it.
       permissions: [
@@ -32,6 +30,7 @@ export default defineConfig({
         // captures silently stop working. Adding it costs nothing in
         // CWS review (alarms is a low-warning permission).
         'alarms',
+        'storage',
         ...(browser === 'firefox' ? [] : ['sidePanel']),
       ],
       host_permissions: [
