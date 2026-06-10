@@ -2214,6 +2214,24 @@ Expected output includes:
 git add lib/compare-orchestrator.ts entrypoints/background.ts && git commit -m "feat: wire compare orchestrator"
 ```
 
+### Task 9b: Compare Runtime Core (gap fix, added during execution)
+
+The original plan omitted the content-side job runner, in-tab banner, and background result
+plumbing that §7/§9/§10/§11 of the spec require; `driveCompareJob` as planned did not await
+completion. Implemented during execution:
+
+- `lib/inject-engine.ts`: `RUN_JOB` handler + dedupe, race-proof `GET_JOB` poll (500 ms × 30),
+  `runCompareJob` (banner with Stop / Don't submit, composer wait with login detection,
+  fail-closed `platform_not_configured` on empty selectors, submit strategies, targeted capture
+  via pre-submit signature snapshot, `waitForStableContent`, terminal `BROADCAST_RESULT` report).
+- `lib/broadcast.ts`: lean `CompareResultReport` payload for `BROADCAST_RESULT`.
+- `lib/compare-orchestrator.ts`: pending-waiter map, `waitForBroadcastResult` timeout,
+  `handleJobStatus`, `handleBroadcastResult`, `settleComparison`, `getSessionJobForTab`,
+  `sendRunJobWithRetry`; `driveCompareJob` now awaits the result or times out.
+- `entrypoints/background.ts`: `GET_JOB` / `JOB_STATUS` / `BROADCAST_RESULT` handlers.
+- Tests: settle aggregation, result finalization + waiter resolution, session job lookup.
+  Browser-only banner/polling flow is covered by Phase 6 manual verification.
+
 ## Phase 4 Synthesizer
 
 ### Task 10: Synthesizer Meta-Prompt
