@@ -115,4 +115,42 @@ describe('inject engine pure helpers', () => {
 
     expect(found?.getAttribute('data-message-id')).toBe('fresh-answer');
   });
+
+  it('skips an empty streaming assistant container until it has visible text', () => {
+    // ChatGPT/Gemini render the assistant container BEFORE streaming text in.
+    // Capturing it while empty yields a false "Empty response".
+    document.body.innerHTML = `
+      <main>
+        <article data-message-author-role="user">Please compare</article>
+        <article data-message-author-role="assistant" data-message-id="streaming"></article>
+      </main>
+    `;
+    const found = findFirstAfterUserTurn({
+      root: document.body,
+      userSelectors: ['[data-message-author-role="user"]'],
+      assistantSelectors: ['[data-message-author-role="assistant"]'],
+      injectedPrompt: 'Please compare',
+      assistantSignaturesBeforeSubmit: new Set<string>(),
+    });
+
+    expect(found).toBeNull();
+  });
+
+  it('returns the streaming assistant once it has visible text', () => {
+    document.body.innerHTML = `
+      <main>
+        <article data-message-author-role="user">Please compare</article>
+        <article data-message-author-role="assistant" data-message-id="streaming">First token</article>
+      </main>
+    `;
+    const found = findFirstAfterUserTurn({
+      root: document.body,
+      userSelectors: ['[data-message-author-role="user"]'],
+      assistantSelectors: ['[data-message-author-role="assistant"]'],
+      injectedPrompt: 'Please compare',
+      assistantSignaturesBeforeSubmit: new Set<string>(),
+    });
+
+    expect(found?.getAttribute('data-message-id')).toBe('streaming');
+  });
 });

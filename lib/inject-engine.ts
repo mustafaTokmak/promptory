@@ -118,6 +118,11 @@ export function findFirstAfterUserTurn(input: {
     const matchesAssistant = input.assistantSelectors.some((selector) => element.matches(selector));
     if (!matchesAssistant) continue;
     if (input.assistantSignaturesBeforeSubmit.has(signatureForAssistantElement(element))) continue;
+    // ChatGPT/Gemini mount the assistant container empty and stream text in a
+    // beat later. Returning it while empty makes waitForStableContent resolve
+    // on '' → a false "Empty response". Skip until it has visible text; the
+    // caller polls, so the same element is returned once the first token lands.
+    if (getVisibleText(element).trim().length === 0) continue;
     return element;
   }
   return null;
@@ -127,10 +132,14 @@ export async function initCompareTab(config: ComparePlatformConfig): Promise<boo
   const tabId = await getCurrentTabIdFromHandshake();
   const decision = await shouldSuppressPassiveCapture(tabId);
   window.__PROMPTORY_COMPARE_SUPPRESS_PASSIVE__ = decision.suppress;
-  if (!decision.suppress) return false;
+  // Always register handlers and poll, even when the initial suppression check
+  // came back false. The session handoff for this tab may not have been written
+  // yet (handshake race), or a RUN_JOB push may have arrived before this content
+  // script was listening — the poll self-heals both cases by claiming the job
+  // from the background, and stops itself when no comparison is active.
   registerCompareContentHandlers(config, tabId);
   startJobPoll(config, tabId);
-  return true;
+  return decision.suppress;
 }
 
 async function getCurrentTabIdFromHandshake(): Promise<number | undefined> {
@@ -172,7 +181,7 @@ function startJobPoll(config: ComparePlatformConfig, tabId: number | undefined):
   let attempts = 0;
   const timer = setInterval(() => {
     attempts += 1;
-    if (attempts > 30) {
+    if (attempts > 40) {
       clearInterval(timer);
       return;
     }
@@ -180,10 +189,21 @@ function startJobPoll(config: ComparePlatformConfig, tabId: number | undefined):
       .sendMessage({ type: 'GET_JOB', payload: { tabId } })
       .then((response) => {
         const job = response?.job as CompareJob | null | undefined;
-        if (!job || startedResultIds.has(job.resultId)) return;
-        startedResultIds.add(job.resultId);
-        clearInterval(timer);
-        void runCompareJob(config, job);
+        if (job && !startedResultIds.has(job.resultId)) {
+          startedResultIds.add(job.resultId);
+          // Claiming a job means this tab is compare-owned; a late initial
+          // suppression check could have left passive capture armed, so make
+          // sure it is suppressed before we type.
+          window.__PROMPTORY_COMPARE_SUPPRESS_PASSIVE__ = true;
+          clearInterval(timer);
+          void runCompareJob(config, job);
+          return;
+        }
+        // No job for this tab and nothing running anywhere → stop polling so
+        // normal browsing doesn't keep pinging the background.
+        if (response && response.active === false) {
+          clearInterval(timer);
+        }
       })
       .catch(() => {});
   }, 500);
