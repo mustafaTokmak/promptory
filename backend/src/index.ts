@@ -58,7 +58,7 @@ app.use('/v1/conversion', bodyLimit({ maxSize: 8 * 1024 }));
 
 // Health check — used by uptime monitors and for the "is the API alive" smoke test.
 app.get('/', (c) =>
-  c.json({ service: 'promptory-api', version: 1, status: 'ok' }),
+  c.json({ service: 'promptory-api', version: 1, status: 'ok', gclid_raw_enabled: true }),
 );
 
 app.route('/v1/feedback', feedback);

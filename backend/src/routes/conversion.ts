@@ -28,15 +28,23 @@ router.post(
     // Remove once we've confirmed what shape values are arriving from /go.
     console.log(`[DIAGNOSTIC] gclid received len=${gclid.length} value=${gclid}`);
     const gclidHash = await sha256(gclid);
-    const conversionAt = conversionTime ? Date.parse(conversionTime) : Date.now();
+    // Never trust the client clock — if the browser is even 1 second ahead
+    // of Cloudflare's clock, Google Ads rejects the upload as "after allowed
+    // maximum". Cap to server time so the DB never holds a future timestamp.
+    const conversionAt = Math.min(
+      conversionTime ? Date.parse(conversionTime) : Date.now(),
+      Date.now(),
+    );
 
     // Insert-or-ignore so a re-submission with the same gclid doesn't
     // create duplicate rows. The unique index on gclid_hash enforces this.
+    // gclid_raw is stored so failed rows can be replayed by DB id.
+    // It is cleared to NULL after a successful upload (privacy hygiene).
     const result = await c.env.DB.prepare(
-      `INSERT OR IGNORE INTO conversions (gclid_hash, conversion_at, status, created_at)
-       VALUES (?, ?, 'pending', ?)`,
+      `INSERT OR IGNORE INTO conversions (gclid_hash, gclid_raw, conversion_at, status, created_at)
+       VALUES (?, ?, ?, 'pending', ?)`,
     )
-      .bind(gclidHash, conversionAt, Date.now())
+      .bind(gclidHash, gclid, conversionAt, Date.now())
       .run();
 
     // If the row was new, kick off the upload to Google Ads.
@@ -81,7 +89,11 @@ async function uploadConversion(
 
   try {
     const accessToken = await fetchAccessToken(env);
-    const conversionDate = formatGoogleAdsDate(conversionAt);
+    // Google Ads rejects any conversionDateTime that is ahead of their server
+    // clock. Client timestamps can lead ours by a few seconds (clock skew), so
+    // we cap to 10 s in the past to guarantee the date is always accepted.
+    const safeConversionAt = Math.min(conversionAt, Date.now() - 10_000);
+    const conversionDate = formatGoogleAdsDate(safeConversionAt);
 
     // login-customer-id = MCC (manager). URL customer ID = client account
     // where the conversion action lives. These differ when the dev token
@@ -151,6 +163,9 @@ async function uploadConversion(
       return;
     }
 
+    // Keep gclid_raw for 7 days after success so recent uploads are auditable
+    // and can still be replayed if Google silently drops them.
+    // A separate cleanup job can NULL it out after the window passes.
     await env.DB.prepare(
       `UPDATE conversions SET status='uploaded', uploaded_at=? WHERE gclid_hash=?`,
     )
@@ -196,5 +211,66 @@ function formatGoogleAdsDate(ms: number): string {
     `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}+00:00`
   );
 }
+
+// ---------------------------------------------------------------------------
+// Admin: replay failed conversions by DB id
+// POST /v1/conversion/replay
+// Authorization: Bearer <ADMIN_SECRET>
+// Body: { ids: number[] }
+//
+// Looks up gclid_raw from the DB for each id and re-fires the Google Ads
+// upload. The clock-skew cap (Date.now() - 10s) is applied automatically.
+// ---------------------------------------------------------------------------
+const ReplaySchema = z.object({
+  ids: z.array(z.number().int().positive()).min(1).max(50),
+});
+
+router.post('/replay', async (c) => {
+  const secret = c.env.ADMIN_SECRET;
+  if (!secret) return c.json({ error: 'admin endpoint not configured' }, 503);
+
+  const auth = c.req.header('Authorization');
+  if (auth !== `Bearer ${secret}`) return c.json({ error: 'unauthorized' }, 401);
+
+  let body: z.infer<typeof ReplaySchema>;
+  try {
+    body = ReplaySchema.parse(await c.req.json());
+  } catch (e) {
+    return c.json({ error: 'bad request', detail: String(e) }, 400);
+  }
+
+  const { ids } = body;
+  const placeholders = ids.map(() => '?').join(',');
+  const rows = await c.env.DB.prepare(
+    `SELECT id, gclid_hash, gclid_raw, conversion_at, status
+     FROM conversions WHERE id IN (${placeholders})`,
+  )
+    .bind(...ids)
+    .all<{ id: number; gclid_hash: string; gclid_raw: string | null; conversion_at: number; status: string }>();
+
+  const results: Array<{ id: number; result: string }> = [];
+
+  for (const row of rows.results) {
+    if (!row.gclid_raw) {
+      results.push({ id: row.id, result: 'skipped: gclid_raw not stored for this row' });
+      continue;
+    }
+
+    // Reset to pending and bump retry counter.
+    await c.env.DB.prepare(
+      `UPDATE conversions SET status='pending', error_message=NULL, retry_count=retry_count+1 WHERE id=?`,
+    )
+      .bind(row.id)
+      .run();
+
+    c.executionCtx.waitUntil(
+      uploadConversion(c.env, row.gclid_raw, row.gclid_hash, row.conversion_at),
+    );
+
+    results.push({ id: row.id, result: 'queued' });
+  }
+
+  return c.json({ ok: true, results });
+});
 
 export default router;

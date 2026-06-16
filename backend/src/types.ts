@@ -26,4 +26,6 @@ export type Env = {
   // doesn't actually record a conversion. Use during integration tests
   // against the real API so we don't pollute real conversion data.
   GOOGLE_ADS_VALIDATE_ONLY?: string;
+  // Secret for the admin replay endpoint. Set with `wrangler secret put ADMIN_SECRET`.
+  ADMIN_SECRET?: string;
 };
